@@ -52,6 +52,11 @@
   --mc-font-serif: "Noto Naskh Arabic", "Geeza Pro", "Vazirmatn", "Segoe UI", Tahoma, Georgia, serif;
 }
 
+[data-script="cyrillic"] {
+  --mc-font-sans: "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", system-ui, Arial, sans-serif;
+  --mc-font-serif: "Georgia", "Times New Roman", "Noto Serif", Palatino, serif;
+}
+
 .mc-serif {
   font-family: var(--mc-font-serif);
   text-wrap: balance;
@@ -165,4 +170,29 @@
 .mc-skip-link:focus {
   inset-inline-start: 12px;
   top: 12px;
+}
+
+/* Compact window control bar pinned to upper-right regardless of LTR/RTL */
+.mc-window-controls {
+  direction: ltr;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+/* Subtle diagonal hatching for inconvenient hours in 24h meeting timeline */
+.mc-timeline-offhour {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    rgba(21, 63, 61, 0.045) 4px,
+    rgba(21, 63, 61, 0.045) 8px
+  );
+}
+
+/* Safe bottom spacing when floating minimised bar is present */
+.mc-has-minbar {
+  padding-bottom: 5rem;
 }

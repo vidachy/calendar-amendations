@@ -1,12 +1,23 @@
-import React, { useState } from 'react';
-import { UI_COPY, tText } from '../calendar/i18n';
+import React, { useMemo, useState } from 'react';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
+import { IconAlert } from '../calendar/icons';
 import { getVisibleCalendars } from '../calendar/selectors';
-import { CalendarState, EventRecord } from '../calendar/types';
+import {
+  CORE_TEST_ZONES,
+  getAllAvailableTimeZones,
+  getTimeZoneLabel,
+  resolveLocalDateTime,
+} from '../calendar/timezoneUtils';
+import { CalendarState, EventRecord, EventScheduleType } from '../calendar/types';
 import { ModalShell } from './CreateModals';
 
 interface EventEditorModalProps {
   state: CalendarState;
   editingEvent?: EventRecord | null;
+  defaultTimeZone?: string;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  zIndex?: number;
   onClose: () => void;
   onCreate: (payload: {
     title: string;
@@ -17,6 +28,9 @@ interface EventEditorModalProps {
     location: string;
     note: string;
     privateOwnerOnly: boolean;
+    sourceTimeZone?: string;
+    eventType?: EventScheduleType;
+    isAllDay?: boolean;
   }) => void;
   onUpdate: (payload: {
     eventId: string;
@@ -28,12 +42,19 @@ interface EventEditorModalProps {
     description: string;
     privateOwnerOnly: boolean;
     scope: 'single' | 'series';
+    sourceTimeZone?: string;
+    eventType?: EventScheduleType;
+    isAllDay?: boolean;
   }) => void;
 }
 
 export const EventEditorModal: React.FC<EventEditorModalProps> = ({
   state,
   editingEvent = null,
+  defaultTimeZone = 'Europe/Vienna',
+  isMinimized,
+  onMinimize,
+  zIndex,
   onClose,
   onCreate,
   onUpdate,
@@ -42,6 +63,7 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
   const visibleCals = getVisibleCalendars(state);
   const isEdit = Boolean(editingEvent);
   const isRecurring = Boolean(editingEvent?.seriesId);
+  const allZones = useMemo(() => getAllAvailableTimeZones(), []);
 
   const [title, setTitle] = useState(editingEvent ? tText(editingEvent.title, lang) : '');
   const [calendarId, setCalendarId] = useState(
@@ -50,6 +72,12 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
   const [date, setDate] = useState(editingEvent?.date ?? state.selectedDate);
   const [startTime, setStartTime] = useState(editingEvent?.startTime ?? '15:00');
   const [endTime, setEndTime] = useState(editingEvent?.endTime ?? '16:00');
+  const [sourceTimeZone, setSourceTimeZone] = useState(
+    editingEvent?.sourceTimeZone ?? defaultTimeZone
+  );
+  const [eventType, setEventType] = useState<EventScheduleType>(
+    editingEvent?.eventType ?? (editingEvent?.isAllDay ? 'all-day' : 'fixed-location')
+  );
   const [location, setLocation] = useState(editingEvent ? tText(editingEvent.location, lang) : '');
   const [description, setDescription] = useState(
     editingEvent ? tText(editingEvent.description, lang) : ''
@@ -59,31 +87,48 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
   );
   const [scope, setScope] = useState<'single' | 'series'>('single');
 
+  const isAllDay = eventType === 'all-day';
+  const resolution = useMemo(() => {
+    if (isAllDay || !date || !startTime) return null;
+    return resolveLocalDateTime(date, startTime, sourceTimeZone, false);
+  }, [date, startTime, sourceTimeZone, isAllDay]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const safeStart =
+      !isAllDay && resolution?.status === 'nonexistent'
+        ? resolution.resolvedLocalTime ?? startTime
+        : startTime;
+
     if (isEdit && editingEvent) {
       onUpdate({
         eventId: editingEvent.id,
         title,
         date,
-        startTime,
-        endTime,
+        startTime: isAllDay ? '00:00' : safeStart,
+        endTime: isAllDay ? '23:59' : endTime,
         location,
         description,
         privateOwnerOnly,
         scope: isRecurring ? scope : 'single',
+        sourceTimeZone,
+        eventType,
+        isAllDay,
       });
     } else {
       onCreate({
         title,
         calendarId,
         date,
-        startTime,
-        endTime,
+        startTime: isAllDay ? '00:00' : safeStart,
+        endTime: isAllDay ? '23:59' : endTime,
         location,
         note: description,
         privateOwnerOnly,
+        sourceTimeZone,
+        eventType,
+        isAllDay,
       });
     }
     onClose();
@@ -93,6 +138,10 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
     <ModalShell
       title={isEdit ? tText(UI_COPY.editEvent, lang) : tText(UI_COPY.createEventTitle, lang)}
       closeLabel={tText(UI_COPY.close, lang)}
+      minimizeLabel={tV3('minimize', lang)}
+      isMinimized={isMinimized}
+      onMinimize={onMinimize}
+      zIndex={zIndex}
       onClose={onClose}
     >
       <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
@@ -167,6 +216,39 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
           </label>
         )}
 
+        {/* Event type selector */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold" style={{ color: 'var(--mc-ink)' }}>
+            {tV3('eventTypeLabel', lang)}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['fixed-location', tV3('typeFixedLocation', lang)],
+                ['online', tV3('typeOnline', lang)],
+                ['all-day', tV3('typeAllDay', lang)],
+              ] as const
+            ).map(([val, label]) => {
+              const active = eventType === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setEventType(val)}
+                  className="mc-interactive min-h-[36px] px-3 rounded-lg border text-xs font-semibold"
+                  style={{
+                    backgroundColor: active ? 'var(--mc-ink)' : 'var(--mc-surface)',
+                    color: active ? '#FFFDF8' : 'var(--mc-ink)',
+                    borderColor: active ? 'var(--mc-ink)' : 'var(--mc-border)',
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="flex flex-col gap-1">
             <span className="text-xs font-semibold" style={{ color: 'var(--mc-ink)' }}>
@@ -188,10 +270,11 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
             </span>
             <input
               type="time"
-              required
+              required={!isAllDay}
+              disabled={isAllDay}
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="min-h-[44px] px-3 rounded-lg border mc-hairline text-sm mc-tabular"
+              className="min-h-[44px] px-3 rounded-lg border mc-hairline text-sm mc-tabular disabled:opacity-45"
               style={{ backgroundColor: 'var(--mc-surface)', color: 'var(--mc-ink)' }}
             />
           </label>
@@ -201,14 +284,69 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
             </span>
             <input
               type="time"
-              required
+              required={!isAllDay}
+              disabled={isAllDay}
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="min-h-[44px] px-3 rounded-lg border mc-hairline text-sm mc-tabular"
+              className="min-h-[44px] px-3 rounded-lg border mc-hairline text-sm mc-tabular disabled:opacity-45"
               style={{ backgroundColor: 'var(--mc-surface)', color: 'var(--mc-ink)' }}
             />
           </label>
         </div>
+
+        {/* Original Event Time Zone */}
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold" style={{ color: 'var(--mc-ink)' }}>
+            {tV3('eventTimeZone', lang)}
+          </span>
+          <select
+            value={sourceTimeZone}
+            onChange={(e) => setSourceTimeZone(e.target.value)}
+            className="min-h-[42px] px-3 rounded-lg border mc-hairline text-xs"
+            style={{ backgroundColor: 'var(--mc-surface)', color: 'var(--mc-ink)' }}
+          >
+            {CORE_TEST_ZONES.map((tz) => (
+              <option key={tz} value={tz}>
+                {getTimeZoneLabel(tz).city} ({tz})
+              </option>
+            ))}
+            {allZones
+              .filter((z) => !(CORE_TEST_ZONES as readonly string[]).includes(z.id))
+              .slice(0, 60)
+              .map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.city} ({z.id})
+                </option>
+              ))}
+          </select>
+        </label>
+
+        {!isAllDay && resolution && resolution.status !== 'exact' && (
+          <div
+            className="p-2.5 rounded-lg border text-xs flex items-center gap-2"
+            style={{
+              backgroundColor:
+                resolution.status === 'nonexistent'
+                  ? 'var(--mc-danger-soft)'
+                  : 'var(--mc-apricot-soft)',
+              borderColor:
+                resolution.status === 'nonexistent'
+                  ? 'var(--mc-danger)'
+                  : 'var(--mc-apricot)',
+              color:
+                resolution.status === 'nonexistent'
+                  ? 'var(--mc-danger)'
+                  : 'var(--mc-apricot-ink)',
+            }}
+          >
+            <IconAlert size={14} className="shrink-0" />
+            <span>
+              {resolution.status === 'nonexistent'
+                ? `${tV3('nonexistentTimeTitle', lang)} → ${resolution.resolvedLocalTime}`
+                : tV3('ambiguousTimeTitle', lang)}
+            </span>
+          </div>
+        )}
 
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold" style={{ color: 'var(--mc-ink)' }}>

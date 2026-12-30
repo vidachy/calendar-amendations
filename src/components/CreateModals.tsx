@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { UI_COPY, tText } from '../calendar/i18n';
 import {
   CalendarSymbol,
   IconAlert,
-  IconClose,
   IconLock,
 } from '../calendar/icons';
+import { WindowControlButtons } from './WindowManager';
 import {
   getNotificationsForRole,
   isQuietHoursCurrentlyActive,
@@ -30,52 +30,105 @@ export const SYMBOL_OPTIONS: CalendarSymbolId[] = ['lock', 'star', 'sun', 'home'
 interface ModalShellProps {
   title: string;
   closeLabel: string;
+  minimizeLabel?: string;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
   onClose: () => void;
   wide?: boolean;
+  extraWide?: boolean;
+  zIndex?: number;
   children: React.ReactNode;
 }
 
 export const ModalShell: React.FC<ModalShellProps> = ({
   title,
   closeLabel,
+  minimizeLabel = 'Minimise',
+  isMinimized = false,
+  onMinimize,
   onClose,
   wide = false,
+  extraWide = false,
+  zIndex = 50,
   children,
-}) => (
-  <div
-    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 mc-animate-fade"
-    style={{ backgroundColor: 'rgba(21, 63, 61, 0.4)' }}
-    onClick={onClose}
-  >
+}) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const savedScrollRef = useRef(0);
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    if (!isMinimized) {
+      el.scrollTop = savedScrollRef.current;
+    }
+  }, [isMinimized]);
+
+  const handleMinimize = () => {
+    if (!onMinimize) return;
+    if (bodyRef.current) {
+      savedScrollRef.current = bodyRef.current.scrollTop;
+    }
+    onMinimize();
+  };
+
+  const maxW = extraWide ? 'sm:max-w-5xl' : wide ? 'sm:max-w-2xl' : 'sm:max-w-lg';
+
+  return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(e) => e.stopPropagation()}
-      className={`w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'} max-h-[90vh] rounded-t-2xl sm:rounded-2xl border mc-hairline flex flex-col overflow-hidden mc-animate-sheet`}
-      style={{ backgroundColor: 'var(--mc-ivory)' }}
+      hidden={isMinimized}
+      aria-hidden={isMinimized || undefined}
+      className={`fixed inset-0 items-end sm:items-center justify-center p-0 sm:p-4 mc-animate-fade ${
+        isMinimized ? 'hidden' : 'flex'
+      }`}
+      style={{ backgroundColor: 'rgba(21, 63, 61, 0.4)', zIndex }}
+      onClick={onClose}
     >
-      <div className="px-5 py-3.5 border-b mc-hairline flex items-center justify-between gap-3 shrink-0">
-        <h2 className="mc-serif text-xl font-semibold" style={{ color: 'var(--mc-ink)' }}>
-          {title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="mc-interactive min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center hover:bg-[#EFE9DC]"
-          style={{ color: 'var(--mc-ink)' }}
-          aria-label={closeLabel}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full ${maxW} max-h-[90vh] rounded-t-2xl sm:rounded-2xl border mc-hairline flex flex-col overflow-hidden mc-animate-sheet shadow-xl`}
+        style={{ backgroundColor: 'var(--mc-ivory)' }}
+      >
+        <div
+          dir="ltr"
+          className="px-4 sm:px-5 py-3 border-b mc-hairline flex items-center justify-between gap-3 shrink-0"
         >
-          <IconClose size={20} />
-        </button>
+          <h2
+            dir="auto"
+            className="mc-serif text-lg sm:text-xl font-semibold truncate text-start flex-1 min-w-0"
+            style={{ color: 'var(--mc-ink)' }}
+          >
+            {title}
+          </h2>
+          <WindowControlButtons
+            onMinimize={onMinimize ? handleMinimize : undefined}
+            onClose={onClose}
+            minimizeLabel={minimizeLabel}
+            closeLabel={closeLabel}
+          />
+        </div>
+        <div
+          ref={bodyRef}
+          onScroll={(e) => {
+            if (!isMinimized) savedScrollRef.current = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 overflow-y-auto p-4 sm:p-5"
+        >
+          {children}
+        </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-5">{children}</div>
     </div>
-  </div>
-);
+  );
+};
 
 export const CreateCalendarModal: React.FC<{
   state: CalendarState;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  minimizeLabel?: string;
+  zIndex?: number;
   onClose: () => void;
   onSubmit: (payload: {
     name: string;
@@ -85,7 +138,7 @@ export const CreateCalendarModal: React.FC<{
     textColor: string;
     isSensitive: boolean;
   }) => void;
-}> = ({ state, onClose, onSubmit }) => {
+}> = ({ state, isMinimized, onMinimize, minimizeLabel, zIndex, onClose, onSubmit }) => {
   const lang = state.language;
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState<CalendarSymbolId>('lock');
@@ -96,6 +149,10 @@ export const CreateCalendarModal: React.FC<{
     <ModalShell
       title={tText(UI_COPY.createCalendarTitle, lang)}
       closeLabel={tText(UI_COPY.close, lang)}
+      minimizeLabel={minimizeLabel}
+      isMinimized={isMinimized}
+      onMinimize={onMinimize}
+      zIndex={zIndex}
       onClose={onClose}
     >
       <form
@@ -221,6 +278,10 @@ export const CreateCalendarModal: React.FC<{
 
 export const NotificationsModal: React.FC<{
   state: CalendarState;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  minimizeLabel?: string;
+  zIndex?: number;
   onClose: () => void;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
@@ -229,6 +290,10 @@ export const NotificationsModal: React.FC<{
   onSetClock: (hhmm: string) => void;
 }> = ({
   state,
+  isMinimized,
+  onMinimize,
+  minimizeLabel,
+  zIndex,
   onClose,
   onMarkRead,
   onMarkAllRead,
@@ -246,6 +311,10 @@ export const NotificationsModal: React.FC<{
     <ModalShell
       title={tText(UI_COPY.notificationsTitle, lang)}
       closeLabel={tText(UI_COPY.close, lang)}
+      minimizeLabel={minimizeLabel}
+      isMinimized={isMinimized}
+      onMinimize={onMinimize}
+      zIndex={zIndex}
       onClose={onClose}
     >
       <div className="flex flex-col gap-6">

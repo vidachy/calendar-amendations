@@ -3,18 +3,50 @@ export type RoleId = 'alex' | 'maya' | 'nora' | 'visitor';
 /** Predefined members plus dynamically added fictional members */
 export type MemberId = string;
 
-export type Language = 'en' | 'de' | 'fa' | 'ckb' | 'kmr' | 'ar';
+/** All 12 built-in Master V2 languages plus extensible custom BCP 47 codes */
+export type BuiltInLanguage =
+  | 'en'
+  | 'de'
+  | 'fa'
+  | 'ckb'
+  | 'kmr'
+  | 'ar'
+  | 'tr'
+  | 'uk'
+  | 'bs'
+  | 'hr'
+  | 'sr-Latn'
+  | 'sr-Cyrl';
+
+export type Language = BuiltInLanguage | (string & {});
 
 export type TextDirection = 'ltr' | 'rtl';
+
+export type ScriptKind = 'latin' | 'arabic' | 'cyrillic';
 
 export interface LanguageMeta {
   code: Language;
   nativeName: string;
   englishName: string;
+  germanName?: string;
   shortCode: string;
   dir: TextDirection;
-  script: 'latin' | 'arabic';
+  script: ScriptKind;
   intlLocale: string;
+  aliases?: string[];
+  fallback?: Language;
+  status?: 'reviewed' | 'draft';
+  completeness?: number;
+  enabled?: boolean;
+  isCustom?: boolean;
+}
+
+export interface LanguageSuggestion {
+  id: string;
+  name: string;
+  dialectOrRegion: string;
+  speakerCountHint?: string;
+  submittedAt: string;
 }
 
 export type CalendarViewMode = 'agenda' | 'week' | 'month';
@@ -39,18 +71,17 @@ export type CalendarMemberRole =
 
 export type InviteStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
 
+export type EventScheduleType = 'fixed-location' | 'online' | 'all-day';
+
 /**
  * Localized text entry. `en` and `de` are required baselines; additional
- * languages (fa, ckb, kmr, ar, or future locales) can be supplied inline
- * or via the external translation pack in `src/calendar/locales/`.
+ * languages (fa, ckb, kmr, ar, tr, uk, bs, hr, sr-Latn, sr-Cyrl, or custom)
+ * can be supplied inline or via external translation packs.
  */
 export interface BilingualText {
   en: string;
   de: string;
-  fa?: string;
-  ckb?: string;
-  kmr?: string;
-  ar?: string;
+  [langCode: string]: string | undefined;
 }
 
 export interface Person {
@@ -156,9 +187,18 @@ export interface EventRecord {
   id: string;
   seriesId?: string;
   title: BilingualText;
-  date: string; // YYYY-MM-DD (Europe/Vienna)
-  startTime: string; // HH:MM 24h
-  endTime: string; // HH:MM 24h
+  date: string; // YYYY-MM-DD in sourceTimeZone (default Europe/Vienna)
+  startTime: string; // HH:MM 24h in sourceTimeZone
+  endTime: string; // HH:MM 24h in sourceTimeZone
+  /** Original IANA time zone (defaults to Europe/Vienna for V2 baseline events) */
+  sourceTimeZone?: string;
+  /** Distinguish fixed-location, online meetings, and all-day events */
+  eventType?: EventScheduleType;
+  isAllDay?: boolean;
+  /** Optional participant IANA time zones attached from the Meeting Planner */
+  participantTimeZones?: string[];
+  /** Explicit recurring rule label */
+  recurrenceRule?: 'none' | 'weekly';
   location: BilingualText;
   description: BilingualText;
   kind: 'standard' | 'breakfast' | 'volunteer-lunch' | 'private-personal';
@@ -211,6 +251,27 @@ export interface ReminderSettings {
   quietStart: string; // HH:MM
   quietEnd: string; // HH:MM
   genericPreviewsOnly: boolean;
+}
+
+export interface TimeZonePreferences {
+  homeTimeZone: string;
+  currentTimeZone: string;
+  autoDetectDeviceTz: boolean;
+  autoAdjustWhenTravelling: boolean;
+  favoriteTimeZones: string[];
+  worldClockTimeZones: string[];
+  showWorldClock: boolean;
+  workingHoursStart: number; // 0-23, default 9
+  workingHoursEnd: number; // 1-24, default 17
+  /** Tracks whether a simulated travel shift is currently active */
+  travelSimulationZone: string | null;
+  /** Last explicit-permission geolocation approximation (offline only) */
+  lastLocationGuess: {
+    timeZone: string;
+    lat: number;
+    lon: number;
+    timestamp: string;
+  } | null;
 }
 
 /**

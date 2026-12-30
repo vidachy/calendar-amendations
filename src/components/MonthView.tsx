@@ -13,16 +13,19 @@ import {
   getVisibleEvents,
   getVisibleLinksForEvent,
 } from '../calendar/selectors';
+import { convertEventTime, formatDayDeltaTag } from '../calendar/timezoneUtils';
 import { CalendarState } from '../calendar/types';
 
 interface MonthViewProps {
   state: CalendarState;
+  currentTimeZone?: string;
   onSelectDate: (date: string) => void;
   onSelectEvent: (eventId: string) => void;
 }
 
 export const MonthView: React.FC<MonthViewProps> = ({
   state,
+  currentTimeZone = 'Europe/Vienna',
   onSelectDate,
   onSelectEvent,
 }) => {
@@ -123,7 +126,18 @@ export const MonthView: React.FC<MonthViewProps> = ({
                             <CalendarSymbol symbol={primaryCal.symbol} size={11} />
                           ) : null}
                         </span>
-                        <span className="mc-tabular shrink-0">{evt.startTime}</span>
+                        <span className="mc-tabular shrink-0">
+                          {(() => {
+                            const isAllDay = Boolean(evt.isAllDay || evt.eventType === 'all-day');
+                            if (isAllDay) return '•';
+                            const srcTz = evt.sourceTimeZone ?? 'Europe/Vienna';
+                            if (srcTz !== currentTimeZone) {
+                              const conv = convertEventTime(evt.date, evt.startTime, evt.endTime, srcTz, currentTimeZone, { lang });
+                              return `${conv.startTime}${conv.dayDelta !== 0 ? formatDayDeltaTag(conv.dayDelta, lang) : ''}`;
+                            }
+                            return evt.startTime;
+                          })()}
+                        </span>
                         <span className="truncate">{tText(evt.title, lang)}</span>
                       </button>
                     );

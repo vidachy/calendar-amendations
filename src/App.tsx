@@ -3,7 +3,7 @@ import {
   formatMonthYear,
   formatWeekRangeLabel,
 } from './calendar/dateUtils';
-import { UI_COPY, getLanguageMeta, tText } from './calendar/i18n';
+import { UI_COPY, getLanguageMeta, tText, tV3 } from './calendar/i18n';
 import {
   CalendarSymbol,
   IconChevronEnd,
@@ -20,7 +20,11 @@ import {
   getVisibleEvents,
 } from './calendar/selectors';
 import { createInitialState } from './calendar/seed';
-import { CalendarViewMode, EventRecord } from './calendar/types';
+import {
+  loadTimeZonePrefs,
+  saveTimeZonePrefs,
+} from './calendar/timezoneUtils';
+import { CalendarViewMode, EventRecord, TimeZonePreferences } from './calendar/types';
 import { AgendaView } from './components/AgendaView';
 import { CalendarManagerModal } from './components/CalendarManagerModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -31,21 +35,20 @@ import {
 import { EventDrawer } from './components/EventDrawer';
 import { EventEditorModal } from './components/EventEditorModal';
 import { InvitationsModal } from './components/InvitationsModal';
+import { LanguageModal } from './components/LanguageSelector';
+import { MeetingPlannerModal } from './components/MeetingPlannerModal';
 import { MonthView } from './components/MonthView';
 import { ScenarioManagerModal } from './components/ScenarioManagerModal';
 import { Sidebar } from './components/Sidebar';
+import { TimeZoneManagerModal } from './components/TimeZoneManagerModal';
 import { TopBar } from './components/TopBar';
 import { WeekView } from './components/WeekView';
-
-type ModalKind =
-  | null
-  | 'create-event'
-  | 'edit-event'
-  | 'create-calendar'
-  | 'manage-calendars'
-  | 'manage-scenarios'
-  | 'access'
-  | 'notifications';
+import {
+  MinimizedFloatingBar,
+  MinimizedWindowEntry,
+  WindowId,
+} from './components/WindowManager';
+import { WorldClockBar } from './components/WorldClockBar';
 
 function initCalendarState() {
   const base = createInitialState();
@@ -58,13 +61,63 @@ function initCalendarState() {
 
 export default function App() {
   const [state, dispatch] = useReducer(calendarReducer, undefined, initCalendarState);
-  const [openModal, setOpenModal] = useState<ModalKind>(null);
+  const [openWindows, setOpenWindows] = useState<WindowId[]>([]);
+  const [minimizedIds, setMinimizedIds] = useState<WindowId[]>([]);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [deleteEventTarget, setDeleteEventTarget] = useState<EventRecord | null>(null);
+  const [tzPrefs, setTzPrefs] = useState<TimeZonePreferences>(() => loadTimeZonePrefs());
 
   const lang = state.language;
   const langMeta = getLanguageMeta(lang);
   const dir = state.rtlTest ? 'rtl' : 'ltr';
+
+  // Persist time zone preferences locally (offline-safe)
+  const updateTzPrefs = (patch: Partial<TimeZonePreferences>) => {
+    setTzPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveTimeZonePrefs(next);
+      return next;
+    });
+  };
+
+  // Window manager helpers (distinct close vs minimise; preserves mounted state)
+  const openWindow = (id: WindowId) => {
+    setMinimizedIds((prev) => prev.filter((x) => x !== id));
+    setOpenWindows((prev) => [...prev.filter((x) => x !== id), id]);
+  };
+
+  const minimizeWindow = (id: WindowId) => {
+    if (id === 'event-drawer') {
+      if (!state.selectedEventId) return;
+    } else if (!openWindows.includes(id)) {
+      return;
+    }
+    setMinimizedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  const restoreWindow = (id: WindowId) => {
+    setMinimizedIds((prev) => prev.filter((x) => x !== id));
+    if (id !== 'event-drawer') {
+      setOpenWindows((prev) => [...prev.filter((x) => x !== id), id]);
+    }
+  };
+
+  const closeWindow = (id: WindowId) => {
+    setMinimizedIds((prev) => prev.filter((x) => x !== id));
+    if (id === 'event-drawer') {
+      dispatch({ type: 'SELECT_EVENT', eventId: null });
+      return;
+    }
+    setOpenWindows((prev) => prev.filter((x) => x !== id));
+    if (id === 'edit-event') setEditingEventId(null);
+  };
+
+  const isWindowOpen = (id: WindowId) => openWindows.includes(id);
+  const isWindowMinimized = (id: WindowId) => minimizedIds.includes(id);
+  const windowZIndex = (id: WindowId) => {
+    const idx = openWindows.indexOf(id);
+    return idx >= 0 ? 50 + idx : 50;
+  };
 
   // Keep <html lang>, <html dir>, and font script in sync without losing state
   useEffect(() => {
@@ -73,20 +126,26 @@ export default function App() {
     document.documentElement.dataset.script = langMeta.script;
   }, [lang, dir, langMeta.script]);
 
-  // Keyboard Escape support for confirm dialog, modals, and drawer
+  // Keyboard Escape closes topmost visible dialog/drawer while leaving minimised windows intact
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (deleteEventTarget) setDeleteEventTarget(null);
-        else if (openModal) {
-          setOpenModal(null);
-          setEditingEventId(null);
-        } else if (state.selectedEventId) dispatch({ type: 'SELECT_EVENT', eventId: null });
+      if (e.key !== 'Escape') return;
+      if (deleteEventTarget) {
+        setDeleteEventTarget(null);
+        return;
+      }
+      const visibleStack = openWindows.filter((id) => !minimizedIds.includes(id));
+      if (visibleStack.length > 0) {
+        closeWindow(visibleStack[visibleStack.length - 1]);
+        return;
+      }
+      if (state.selectedEventId && !minimizedIds.includes('event-drawer')) {
+        dispatch({ type: 'SELECT_EVENT', eventId: null });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openModal, deleteEventTarget, state.selectedEventId]);
+  });
 
   const unreadCount = getUnreadCountForRole(state);
   const visibleCalendars = getVisibleCalendars(state);
@@ -112,16 +171,56 @@ export default function App() {
   const openBreakfastDemo = () => {
     dispatch({ type: 'SELECT_DATE', date: '2027-01-17' });
     dispatch({ type: 'SELECT_EVENT', eventId: 'evt-family-breakfast' });
+    setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
   };
 
   const editingEvent = editingEventId
     ? state.events.find((e) => e.id === editingEventId) ?? null
     : null;
 
+  const selectedEvent = state.selectedEventId
+    ? state.events.find((e) => e.id === state.selectedEventId) ?? null
+    : null;
+
+  const getWindowTitle = (id: WindowId): string => {
+    switch (id) {
+      case 'create-event':
+        return tText(UI_COPY.createEventTitle, lang);
+      case 'edit-event':
+        return editingEvent
+          ? `${tText(UI_COPY.editEvent, lang)}: ${tText(editingEvent.title, lang)}`
+          : tText(UI_COPY.editEvent, lang);
+      case 'create-calendar':
+        return tText(UI_COPY.createCalendarTitle, lang);
+      case 'manage-calendars':
+        return tText(UI_COPY.manageCalendars, lang);
+      case 'manage-scenarios':
+        return tText(UI_COPY.manageScenariosBtn, lang);
+      case 'access':
+        return tText(UI_COPY.accessModalTitle, lang);
+      case 'notifications':
+        return tText(UI_COPY.notificationsTitle, lang);
+      case 'language':
+        return tText(UI_COPY.languageLabel, lang);
+      case 'timezones':
+        return tV3('timeZonesBtn', lang);
+      case 'meeting-planner':
+        return tV3('meetingPlannerTitle', lang);
+      case 'event-drawer':
+        return selectedEvent
+          ? tText(selectedEvent.title, lang)
+          : tText(UI_COPY.detailsHeading, lang);
+    }
+  };
+
+  const minimizedEntries: MinimizedWindowEntry[] = minimizedIds
+    .filter((id) => (id === 'event-drawer' ? Boolean(state.selectedEventId) : openWindows.includes(id)))
+    .map((id) => ({ id, title: getWindowTitle(id) }));
+
   return (
     <div
       dir={dir}
-      className="min-h-screen flex flex-col"
+      className={`min-h-screen flex flex-col ${minimizedEntries.length > 0 ? 'mc-has-minbar' : ''}`}
       style={{ backgroundColor: 'var(--mc-ivory)', color: 'var(--mc-ink)' }}
     >
       <a href="#main-calendar" className="mc-skip-link">
@@ -131,16 +230,27 @@ export default function App() {
       <TopBar
         state={state}
         unreadCount={unreadCount}
+        currentTimeZone={tzPrefs.currentTimeZone}
         onSetRole={(role) => dispatch({ type: 'SET_ROLE', role })}
-        onSetLanguage={(language) => dispatch({ type: 'SET_LANGUAGE', language })}
+        onOpenLanguageModal={() => openWindow('language')}
         onToggleRtl={() => dispatch({ type: 'TOGGLE_RTL' })}
-        onOpenNotifications={() => setOpenModal('notifications')}
+        onOpenNotifications={() => openWindow('notifications')}
         onResetDemo={() => {
-          setOpenModal(null);
+          setOpenWindows([]);
+          setMinimizedIds([]);
           setEditingEventId(null);
           setDeleteEventTarget(null);
           dispatch({ type: 'RESET_DEMO' });
         }}
+      />
+
+      {/* Compact World Clock & Time Zone / Meeting Planner bar */}
+      <WorldClockBar
+        lang={lang}
+        prefs={tzPrefs}
+        onUpdatePrefs={updateTzPrefs}
+        onOpenTimeZones={() => openWindow('timezones')}
+        onOpenMeetingPlanner={() => openWindow('meeting-planner')}
       />
 
       {/* Quiet transient status message (never uses window.alert) */}
@@ -183,11 +293,11 @@ export default function App() {
           }
           onShowAllCalendars={() => dispatch({ type: 'SHOW_ALL_CALENDARS' })}
           onToggleShowArchived={() => dispatch({ type: 'TOGGLE_SHOW_ARCHIVED' })}
-          onOpenCreateEvent={() => setOpenModal('create-event')}
-          onOpenCreateCalendar={() => setOpenModal('create-calendar')}
-          onOpenManageCalendars={() => setOpenModal('manage-calendars')}
-          onOpenAccessModal={() => setOpenModal('access')}
-          onOpenManageScenarios={() => setOpenModal('manage-scenarios')}
+          onOpenCreateEvent={() => openWindow('create-event')}
+          onOpenCreateCalendar={() => openWindow('create-calendar')}
+          onOpenManageCalendars={() => openWindow('manage-calendars')}
+          onOpenAccessModal={() => openWindow('access')}
+          onOpenManageScenarios={() => openWindow('manage-scenarios')}
           onLaunchScenario={(scenarioId) =>
             dispatch({ type: 'APPLY_SCENARIO', scenarioId })
           }
@@ -291,7 +401,7 @@ export default function App() {
               {unreadCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => setOpenModal('notifications')}
+                  onClick={() => openWindow('notifications')}
                   className="font-semibold underline underline-offset-4 hover:opacity-80"
                   style={{ color: 'var(--mc-teal)' }}
                 >
@@ -336,7 +446,7 @@ export default function App() {
               <>
                 <button
                   type="button"
-                  onClick={() => setOpenModal('manage-calendars')}
+                  onClick={() => openWindow('manage-calendars')}
                   className="mc-interactive min-h-[40px] px-2.5 rounded-lg border mc-hairline text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
                   style={{ color: 'var(--mc-teal)', backgroundColor: 'var(--mc-surface)' }}
                 >
@@ -345,7 +455,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOpenModal('access')}
+                  onClick={() => openWindow('access')}
                   className="mc-interactive min-h-[40px] px-2.5 rounded-lg border mc-hairline text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
                   style={{ color: 'var(--mc-ink)', backgroundColor: 'var(--mc-surface)' }}
                 >
@@ -357,7 +467,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setOpenModal('manage-scenarios')}
+              onClick={() => openWindow('manage-scenarios')}
               className="mc-interactive min-h-[40px] px-2.5 rounded-lg border mc-hairline text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
               style={{ color: 'var(--mc-ink)', backgroundColor: 'var(--mc-ivory-strong)' }}
             >
@@ -369,23 +479,35 @@ export default function App() {
           {state.activeView === 'agenda' && (
             <AgendaView
               state={state}
+              currentTimeZone={tzPrefs.currentTimeZone}
               onSelectDate={(date) => dispatch({ type: 'SELECT_DATE', date })}
-              onSelectEvent={(eventId) => dispatch({ type: 'SELECT_EVENT', eventId })}
+              onSelectEvent={(eventId) => {
+                setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
+                dispatch({ type: 'SELECT_EVENT', eventId });
+              }}
               onShowAllCalendars={() => dispatch({ type: 'SHOW_ALL_CALENDARS' })}
             />
           )}
           {state.activeView === 'week' && (
             <WeekView
               state={state}
+              currentTimeZone={tzPrefs.currentTimeZone}
               onSelectDate={(date) => dispatch({ type: 'SELECT_DATE', date })}
-              onSelectEvent={(eventId) => dispatch({ type: 'SELECT_EVENT', eventId })}
+              onSelectEvent={(eventId) => {
+                setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
+                dispatch({ type: 'SELECT_EVENT', eventId });
+              }}
             />
           )}
           {state.activeView === 'month' && (
             <MonthView
               state={state}
+              currentTimeZone={tzPrefs.currentTimeZone}
               onSelectDate={(date) => dispatch({ type: 'SELECT_DATE', date })}
-              onSelectEvent={(eventId) => dispatch({ type: 'SELECT_EVENT', eventId })}
+              onSelectEvent={(eventId) => {
+                setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
+                dispatch({ type: 'SELECT_EVENT', eventId });
+              }}
             />
           )}
         </main>
@@ -393,8 +515,14 @@ export default function App() {
         {/* Event Details Drawer */}
         <EventDrawer
           state={state}
-          onClose={() => dispatch({ type: 'SELECT_EVENT', eventId: null })}
-          onSelectEvent={(eventId) => dispatch({ type: 'SELECT_EVENT', eventId })}
+          currentTimeZone={tzPrefs.currentTimeZone}
+          isMinimized={isWindowMinimized('event-drawer')}
+          onMinimize={() => minimizeWindow('event-drawer')}
+          onClose={() => closeWindow('event-drawer')}
+          onSelectEvent={(eventId) => {
+            setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
+            dispatch({ type: 'SELECT_EVENT', eventId });
+          }}
           onLinkEventToCalendar={(eventId, calendarId) =>
             dispatch({ type: 'LINK_EVENT_TO_CALENDAR', eventId, calendarId })
           }
@@ -434,7 +562,7 @@ export default function App() {
           }
           onEditEvent={(eventId) => {
             setEditingEventId(eventId);
-            setOpenModal('edit-event');
+            openWindow('edit-event');
           }}
           onDuplicateEvent={(eventId) =>
             dispatch({ type: 'DUPLICATE_EVENT', eventId })
@@ -462,11 +590,13 @@ export default function App() {
       </div>
 
       {/* Mobile Sticky Add Button */}
-      {canCreate && !state.selectedEventId && (
+      {canCreate && (!state.selectedEventId || isWindowMinimized('event-drawer')) && (
         <button
           type="button"
-          onClick={() => setOpenModal('create-event')}
-          className="lg:hidden mc-interactive fixed bottom-4 end-4 z-30 min-h-[48px] px-5 rounded-full text-sm font-semibold flex items-center gap-2"
+          onClick={() => openWindow('create-event')}
+          className={`lg:hidden mc-interactive fixed end-4 z-30 min-h-[48px] px-5 rounded-full text-sm font-semibold flex items-center gap-2 ${
+            minimizedEntries.length > 0 ? 'bottom-16' : 'bottom-4'
+          }`}
           style={{
             backgroundColor: 'var(--mc-teal)',
             color: '#FFFDF8',
@@ -478,41 +608,54 @@ export default function App() {
         </button>
       )}
 
-      {/* Modals */}
-      {openModal === 'create-event' && (
+      {/* Multi-window dialogs — kept mounted while minimised so unsaved state & scroll persist */}
+      {isWindowOpen('create-event') && (
         <EventEditorModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          defaultTimeZone={tzPrefs.currentTimeZone}
+          isMinimized={isWindowMinimized('create-event')}
+          onMinimize={() => minimizeWindow('create-event')}
+          zIndex={windowZIndex('create-event')}
+          onClose={() => closeWindow('create-event')}
           onCreate={(payload) => dispatch({ type: 'CREATE_EVENT', ...payload })}
           onUpdate={(payload) => dispatch({ type: 'UPDATE_EVENT', ...payload })}
         />
       )}
 
-      {openModal === 'edit-event' && editingEvent && (
+      {isWindowOpen('edit-event') && editingEvent && (
         <EventEditorModal
+          key={editingEvent.id}
           state={state}
           editingEvent={editingEvent}
-          onClose={() => {
-            setOpenModal(null);
-            setEditingEventId(null);
-          }}
+          defaultTimeZone={tzPrefs.currentTimeZone}
+          isMinimized={isWindowMinimized('edit-event')}
+          onMinimize={() => minimizeWindow('edit-event')}
+          zIndex={windowZIndex('edit-event')}
+          onClose={() => closeWindow('edit-event')}
           onCreate={(payload) => dispatch({ type: 'CREATE_EVENT', ...payload })}
           onUpdate={(payload) => dispatch({ type: 'UPDATE_EVENT', ...payload })}
         />
       )}
 
-      {openModal === 'create-calendar' && (
+      {isWindowOpen('create-calendar') && (
         <CreateCalendarModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          minimizeLabel={tV3('minimize', lang)}
+          isMinimized={isWindowMinimized('create-calendar')}
+          onMinimize={() => minimizeWindow('create-calendar')}
+          zIndex={windowZIndex('create-calendar')}
+          onClose={() => closeWindow('create-calendar')}
           onSubmit={(payload) => dispatch({ type: 'CREATE_CALENDAR', ...payload })}
         />
       )}
 
-      {openModal === 'manage-calendars' && (
+      {isWindowOpen('manage-calendars') && (
         <CalendarManagerModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          isMinimized={isWindowMinimized('manage-calendars')}
+          onMinimize={() => minimizeWindow('manage-calendars')}
+          zIndex={windowZIndex('manage-calendars')}
+          onClose={() => closeWindow('manage-calendars')}
           onCreate={(payload) => dispatch({ type: 'CREATE_CALENDAR', ...payload })}
           onUpdate={(payload) => dispatch({ type: 'UPDATE_CALENDAR', ...payload })}
           onDuplicate={(calendarId) => dispatch({ type: 'DUPLICATE_CALENDAR', calendarId })}
@@ -529,10 +672,13 @@ export default function App() {
         />
       )}
 
-      {openModal === 'manage-scenarios' && (
+      {isWindowOpen('manage-scenarios') && (
         <ScenarioManagerModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          isMinimized={isWindowMinimized('manage-scenarios')}
+          onMinimize={() => minimizeWindow('manage-scenarios')}
+          zIndex={windowZIndex('manage-scenarios')}
+          onClose={() => closeWindow('manage-scenarios')}
           onCreate={(name, description, targetRole) =>
             dispatch({ type: 'CREATE_SCENARIO', name, description, targetRole })
           }
@@ -549,10 +695,13 @@ export default function App() {
         />
       )}
 
-      {openModal === 'access' && (
+      {isWindowOpen('access') && (
         <InvitationsModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          isMinimized={isWindowMinimized('access')}
+          onMinimize={() => minimizeWindow('access')}
+          zIndex={windowZIndex('access')}
+          onClose={() => closeWindow('access')}
           onAddFictionalMember={(name, email, username) =>
             dispatch({ type: 'ADD_FICTIONAL_MEMBER', name, email, username })
           }
@@ -586,19 +735,73 @@ export default function App() {
         />
       )}
 
-      {openModal === 'notifications' && (
+      {isWindowOpen('notifications') && (
         <NotificationsModal
           state={state}
-          onClose={() => setOpenModal(null)}
+          minimizeLabel={tV3('minimize', lang)}
+          isMinimized={isWindowMinimized('notifications')}
+          onMinimize={() => minimizeWindow('notifications')}
+          zIndex={windowZIndex('notifications')}
+          onClose={() => closeWindow('notifications')}
           onMarkRead={(notificationId) =>
             dispatch({ type: 'MARK_NOTIFICATION_READ', notificationId })
           }
           onMarkAllRead={() => dispatch({ type: 'MARK_ALL_NOTIFICATIONS_READ' })}
-          onOpenEvent={(eventId) => dispatch({ type: 'SELECT_EVENT', eventId })}
+          onOpenEvent={(eventId) => {
+            setMinimizedIds((prev) => prev.filter((x) => x !== 'event-drawer'));
+            dispatch({ type: 'SELECT_EVENT', eventId });
+          }}
           onUpdateSettings={(patch) => dispatch({ type: 'UPDATE_REMINDER_SETTINGS', patch })}
           onSetClock={(hhmm) => dispatch({ type: 'SET_SIMULATED_CLOCK', hhmm })}
         />
       )}
+
+      {isWindowOpen('language') && (
+        <LanguageModal
+          currentLanguage={lang}
+          isMinimized={isWindowMinimized('language')}
+          onMinimize={() => minimizeWindow('language')}
+          zIndex={windowZIndex('language')}
+          onSelectLanguage={(language) => dispatch({ type: 'SET_LANGUAGE', language })}
+          onClose={() => closeWindow('language')}
+        />
+      )}
+
+      {isWindowOpen('timezones') && (
+        <TimeZoneManagerModal
+          lang={lang}
+          prefs={tzPrefs}
+          isMinimized={isWindowMinimized('timezones')}
+          onMinimize={() => minimizeWindow('timezones')}
+          zIndex={windowZIndex('timezones')}
+          onUpdatePrefs={updateTzPrefs}
+          onClose={() => closeWindow('timezones')}
+        />
+      )}
+
+      {isWindowOpen('meeting-planner') && (
+        <MeetingPlannerModal
+          state={state}
+          defaultSourceZone={tzPrefs.currentTimeZone}
+          defaultParticipants={['Europe/Berlin', 'Asia/Tokyo', 'Europe/London']}
+          isMinimized={isWindowMinimized('meeting-planner')}
+          onMinimize={() => minimizeWindow('meeting-planner')}
+          zIndex={windowZIndex('meeting-planner')}
+          onClose={() => closeWindow('meeting-planner')}
+          onSaveEvent={(payload) => dispatch({ type: 'CREATE_EVENT', ...payload })}
+        />
+      )}
+
+      {/* Compact Floating Bar for Minimised Windows */}
+      <MinimizedFloatingBar
+        windows={minimizedEntries}
+        barLabel={tV3('minimizedBarLabel', lang)}
+        restoreLabel={tV3('restoreWindow', lang)}
+        closeLabel={tText(UI_COPY.close, lang)}
+        unsavedHint={tV3('unsavedKept', lang)}
+        onRestore={restoreWindow}
+        onClose={closeWindow}
+      />
 
       {deleteEventTarget && (
         <ConfirmDialog

@@ -219,3 +219,50 @@ export const IconKey: React.FC<IconProps> = ({ size = 16, className }) => (
     <path d="M12 12H20M17.5 12V15M15 12V14" />
   </svg>
 );
+
+export const IconMinimize: React.FC<IconProps> = ({ size = 18, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M5 12.5H19" />
+  </svg>
+);
+
+export const IconRestore: React.FC<IconProps> = ({ size = 16, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="4" y="8" width="12" height="11" rx="2" />
+    <path d="M8 8V6.5C8 5.4 8.9 4.5 10 4.5H18C19.1 4.5 20 5.4 20 6.5V14.5C20 15.6 19.1 16.5 18 16.5H16" />
+  </svg>
+);
+
+export const IconStarFilled: React.FC<IconProps> = ({ size = 16, className }) => (
+  <svg
+    {...baseProps(size, className)}
+    fill="currentColor"
+  >
+    <path d="M12 3.8L14.6 9.1L20.4 9.95L16.2 14L17.2 19.8L12 17.05L6.8 19.8L7.8 14L3.6 9.95L9.4 9.1L12 3.8Z" />
+  </svg>
+);
+
+export const IconCalendarClock: React.FC<IconProps> = ({ size = 16, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="3.5" y="5" width="14" height="14" rx="2.5" />
+    <path d="M7.5 3.5V6.5M13.5 3.5V6.5M3.5 9.5H17.5" />
+    <circle cx="17" cy="17" r="4.5" fill="var(--mc-surface)" />
+    <path d="M17 15V17L18.4 17.9" />
+  </svg>
+);
+
+export const IconCrosshair: React.FC<IconProps> = ({ size = 16, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="12" cy="12" r="6.5" />
+    <circle cx="12" cy="12" r="2" />
+    <path d="M12 3V5.5M12 18.5V21M3 12H5.5M18.5 12H21" />
+  </svg>
+);
+
+export const IconVideo: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2" />
+    <path d="M15.5 10.2L20.5 7.5V16.5L15.5 13.8V10.2Z" />
+  </svg>
+);
+

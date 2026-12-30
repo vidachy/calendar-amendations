@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatDateLong, formatTimeRange } from '../calendar/dateUtils';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import {
   CalendarSymbol,
   IconAlert,
@@ -9,11 +9,11 @@ import {
   IconCar,
   IconCheck,
   IconClock,
-  IconClose,
   IconKey,
   IconLink,
   IconLock,
   IconMapPin,
+  IconVideo,
 } from '../calendar/icons';
 import { ASSOCIATION_MEMBER_IDS, FAMILY_MEMBER_IDS } from '../calendar/seed';
 import {
@@ -28,6 +28,11 @@ import {
   isEventVisibleToRole,
 } from '../calendar/selectors';
 import {
+  convertEventTime,
+  formatDayDeltaTag,
+  getTimeZoneLabel,
+} from '../calendar/timezoneUtils';
+import {
   BilingualText,
   CalendarState,
   MemberId,
@@ -36,9 +41,13 @@ import {
   VolunteerAssignmentStatus,
   VolunteerRoleKey,
 } from '../calendar/types';
+import { WindowControlButtons } from './WindowManager';
 
 interface EventDrawerProps {
   state: CalendarState;
+  currentTimeZone?: string;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
   onClose: () => void;
   onSelectEvent: (eventId: string) => void;
   onLinkEventToCalendar: (eventId: string, calendarId: string) => void;
@@ -84,6 +93,9 @@ const STATUS_LABELS: Record<VolunteerAssignmentStatus, BilingualText> = {
 
 export const EventDrawer: React.FC<EventDrawerProps> = ({
   state,
+  currentTimeZone = 'Europe/Vienna',
+  isMinimized = false,
+  onMinimize,
   onClose,
   onSelectEvent,
   onLinkEventToCalendar,
@@ -123,6 +135,14 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
   const [newTaskLabel, setNewTaskLabel] = useState('');
   const [newTaskPrivate, setNewTaskPrivate] = useState(false);
   const [assignPick, setAssignPick] = useState<Record<string, MemberId>>({});
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const savedScrollRef = useRef(0);
+
+  useLayoutEffect(() => {
+    if (!isMinimized && scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = savedScrollRef.current;
+    }
+  }, [isMinimized]);
 
   useEffect(() => {
     if (state.currentRole === 'maya') setActingFamilyMember('maya');
@@ -259,29 +279,71 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
 
         {/* Event core metadata */}
         <section className="flex flex-col gap-2.5">
-          <div className="flex items-start gap-2 text-sm" style={{ color: 'var(--mc-ink)' }}>
-            <IconClock size={16} className="shrink-0 mt-0.5" />
-            <div>
-              <div className="font-semibold mc-tabular">
-                {formatDateLong(event.date, lang)}
+          {(() => {
+            const sourceTz = event.sourceTimeZone ?? 'Europe/Vienna';
+            const isAllDay = Boolean(event.isAllDay || event.eventType === 'all-day');
+            const differsFromLocal = !isAllDay && sourceTz !== currentTimeZone;
+            const localConv = differsFromLocal
+              ? convertEventTime(event.date, event.startTime, event.endTime, sourceTz, currentTimeZone, { lang })
+              : null;
+            return (
+              <div className="flex items-start gap-2 text-sm" style={{ color: 'var(--mc-ink)' }}>
+                <IconClock size={16} className="shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold mc-tabular">
+                    {formatDateLong(event.date, lang)}
+                  </div>
+                  <div className="mc-tabular text-sm" style={{ color: 'var(--mc-ink-muted)' }}>
+                    {isAllDay ? tV3('typeAllDay', lang) : formatTimeRange(event.startTime, event.endTime)}
+                    {' · '}
+                    {sourceTz}
+                    {event.movedFromTime && (
+                      <span
+                        className="ms-2 font-semibold"
+                        style={{ color: 'var(--mc-apricot-ink)' }}
+                      >
+                        ({tText(UI_COPY.movedLabel, lang)}: {event.movedFromTime})
+                      </span>
+                    )}
+                  </div>
+                  {isAllDay && (
+                    <div className="text-xs mt-0.5" style={{ color: 'var(--mc-ink-muted)' }}>
+                      {tV3('allDayNoShiftHint', lang)}
+                    </div>
+                  )}
+                  {localConv && (
+                    <div className="text-xs mt-1 font-semibold mc-tabular" style={{ color: 'var(--mc-teal)' }}>
+                      {tV3('localEquivalentLabel', lang)} ({getTimeZoneLabel(currentTimeZone).city}):{' '}
+                      {localConv.startTime}–{localConv.endTime}
+                      {localConv.dayDelta !== 0 ? ` ${formatDayDeltaTag(localConv.dayDelta, lang)}` : ''}
+                      {' · '}
+                      {localConv.offsetLabel}
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="mc-tabular text-sm" style={{ color: 'var(--mc-ink-muted)' }}>
-                {formatTimeRange(event.startTime, event.endTime)} · Europe/Vienna
-                {event.movedFromTime && (
-                  <span
-                    className="ms-2 font-semibold"
-                    style={{ color: 'var(--mc-apricot-ink)' }}
-                  >
-                    ({tText(UI_COPY.movedLabel, lang)}: {event.movedFromTime})
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           <div className="flex items-start gap-2 text-sm" style={{ color: 'var(--mc-ink)' }}>
-            <IconMapPin size={16} className="shrink-0 mt-0.5" />
-            <span>{tText(event.location, lang)}</span>
+            {event.eventType === 'online' ? (
+              <IconVideo size={16} className="shrink-0 mt-0.5" />
+            ) : (
+              <IconMapPin size={16} className="shrink-0 mt-0.5" />
+            )}
+            <span>
+              {tText(event.location, lang)}
+              {event.eventType === 'online' && (
+                <span className="text-xs ms-1.5 font-semibold" style={{ color: 'var(--mc-teal)' }}>
+                  · {tV3('typeOnline', lang)}
+                </span>
+              )}
+              {event.eventType === 'fixed-location' && (
+                <span className="text-xs ms-1.5" style={{ color: 'var(--mc-ink-muted)' }}>
+                  · {tV3('typeFixedLocation', lang)}
+                </span>
+              )}
+            </span>
           </div>
 
           <p className="text-sm leading-relaxed pt-1" style={{ color: 'var(--mc-ink-muted)' }}>
@@ -1197,7 +1259,7 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
   };
 
   return (
-    <>
+    <div hidden={isMinimized} aria-hidden={isMinimized || undefined} className={isMinimized ? 'hidden' : 'contents'}>
       {/* Mobile backdrop */}
       <div
         className="lg:hidden fixed inset-0 z-40 mc-animate-fade"
@@ -1219,9 +1281,12 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
           <div className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--mc-border-strong)' }} />
         </div>
 
-        {/* Drawer header */}
-        <div className="px-5 py-3.5 border-b mc-hairline flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
+        {/* Drawer header — window controls pinned upper-right in both LTR and RTL */}
+        <div
+          dir="ltr"
+          className="px-4 sm:px-5 py-3.5 border-b mc-hairline flex items-start justify-between gap-3 shrink-0"
+        >
+          <div dir="auto" className="min-w-0 flex-1 text-start">
             <div className="text-xs font-medium" style={{ color: 'var(--mc-ink-muted)' }}>
               {tText(UI_COPY.detailsHeading, lang)}
             </div>
@@ -1233,20 +1298,34 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="mc-interactive min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center shrink-0 hover:bg-[#EFE9DC]"
-            style={{ color: 'var(--mc-ink)' }}
-            aria-label={tText(UI_COPY.close, lang)}
-          >
-            <IconClose size={20} />
-          </button>
+          <WindowControlButtons
+            onMinimize={
+              onMinimize
+                ? () => {
+                    if (scrollBodyRef.current) {
+                      savedScrollRef.current = scrollBodyRef.current.scrollTop;
+                    }
+                    onMinimize();
+                  }
+                : undefined
+            }
+            onClose={onClose}
+            minimizeLabel={tV3('minimize', lang)}
+            closeLabel={tText(UI_COPY.close, lang)}
+          />
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto">{renderBody()}</div>
+        <div
+          ref={scrollBodyRef}
+          onScroll={(e) => {
+            if (!isMinimized) savedScrollRef.current = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 overflow-y-auto"
+        >
+          {renderBody()}
+        </div>
       </aside>
-    </>
+    </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import { CalendarSymbol, IconLock, IconPlus } from '../calendar/icons';
 import { SimulatedQrCode } from '../calendar/qr';
 import { canManageMembers, getMemberCalendarRole } from '../calendar/selectors';
@@ -47,6 +47,9 @@ const STATUS_INK: Record<InviteStatus, string> = {
 
 interface InvitationsModalProps {
   state: CalendarState;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  zIndex?: number;
   onClose: () => void;
   onAddFictionalMember: (name: string, email: string, username: string) => void;
   onInviteMembers: (calendarId: string, memberIds: MemberId[], role: CalendarMemberRole) => void;
@@ -62,6 +65,9 @@ interface InvitationsModalProps {
 
 export const InvitationsModal: React.FC<InvitationsModalProps> = ({
   state,
+  isMinimized,
+  onMinimize,
+  zIndex,
   onClose,
   onAddFictionalMember,
   onInviteMembers,
@@ -140,6 +146,10 @@ export const InvitationsModal: React.FC<InvitationsModalProps> = ({
     <ModalShell
       title={tText(UI_COPY.accessModalTitle, lang)}
       closeLabel={tText(UI_COPY.close, lang)}
+      minimizeLabel={tV3('minimize', lang)}
+      isMinimized={isMinimized}
+      onMinimize={onMinimize}
+      zIndex={zIndex}
       onClose={onClose}
       wide
     >

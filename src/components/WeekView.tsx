@@ -6,7 +6,7 @@ import {
   getWeekDates,
   timeToMinutes,
 } from '../calendar/dateUtils';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import {
   CalendarSymbol,
   IconAlert,
@@ -19,10 +19,12 @@ import {
   getVisibleEvents,
   getVisibleLinksForEvent,
 } from '../calendar/selectors';
+import { convertEventTime, formatDayDeltaTag } from '../calendar/timezoneUtils';
 import { CalendarState, EventRecord } from '../calendar/types';
 
 interface WeekViewProps {
   state: CalendarState;
+  currentTimeZone?: string;
   onSelectDate: (date: string) => void;
   onSelectEvent: (eventId: string) => void;
 }
@@ -33,6 +35,7 @@ const HOUR_HEIGHT = 56; // spacious 24h week grid
 
 export const WeekView: React.FC<WeekViewProps> = ({
   state,
+  currentTimeZone = 'Europe/Vienna',
   onSelectDate,
   onSelectEvent,
 }) => {
@@ -217,7 +220,16 @@ export const WeekView: React.FC<WeekViewProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1 text-[11px] font-semibold mc-tabular leading-tight">
                           <span className={evt.isCancelled ? 'line-through' : ''}>
-                            {evt.startTime}
+                            {(() => {
+                              const isAllDay = Boolean(evt.isAllDay || evt.eventType === 'all-day');
+                              if (isAllDay) return tV3('typeAllDay', lang);
+                              const srcTz = evt.sourceTimeZone ?? 'Europe/Vienna';
+                              if (srcTz !== currentTimeZone) {
+                                const conv = convertEventTime(evt.date, evt.startTime, evt.endTime, srcTz, currentTimeZone, { lang });
+                                return `${conv.startTime}${conv.dayDelta !== 0 ? ` ${formatDayDeltaTag(conv.dayDelta, lang)}` : ''}`;
+                              }
+                              return evt.startTime;
+                            })()}
                           </span>
                           <span className="flex items-center gap-0.5 shrink-0">
                             {evt.isCancelled && <IconBan size={12} />}

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import { CalendarSymbol, IconPlus } from '../calendar/icons';
 import {
   canDeleteOrTransferCalendar,
@@ -30,6 +30,9 @@ const MEMBER_ROLE_COPY: Record<CalendarMemberRole, BilingualText> = {
 
 interface CalendarManagerModalProps {
   state: CalendarState;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  zIndex?: number;
   onClose: () => void;
   onCreate: (payload: {
     name: string;
@@ -63,6 +66,9 @@ interface CalendarManagerModalProps {
 
 export const CalendarManagerModal: React.FC<CalendarManagerModalProps> = ({
   state,
+  isMinimized,
+  onMinimize,
+  zIndex,
   onClose,
   onCreate,
   onUpdate,
@@ -160,6 +166,10 @@ export const CalendarManagerModal: React.FC<CalendarManagerModalProps> = ({
       <ModalShell
         title={tText(UI_COPY.manageCalendars, lang)}
         closeLabel={tText(UI_COPY.close, lang)}
+        minimizeLabel={tV3('minimize', lang)}
+        isMinimized={isMinimized}
+        onMinimize={onMinimize}
+        zIndex={zIndex}
         onClose={onClose}
         wide
       >

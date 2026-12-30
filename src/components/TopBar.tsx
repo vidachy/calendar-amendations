@@ -1,19 +1,21 @@
 import React from 'react';
-import { LANGUAGE_REGISTRY, UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText } from '../calendar/i18n';
 import {
   IconBell,
   IconBrandMark,
-  IconGlobe,
   IconReset,
 } from '../calendar/icons';
 import { DEMO_ROLE_IDS, PEOPLE } from '../calendar/seed';
-import { CalendarState, Language, RoleId } from '../calendar/types';
+import { getTimeZoneLabel } from '../calendar/timezoneUtils';
+import { CalendarState, RoleId } from '../calendar/types';
+import { LanguageTriggerButton } from './LanguageSelector';
 
 interface TopBarProps {
   state: CalendarState;
   unreadCount: number;
+  currentTimeZone: string;
   onSetRole: (role: RoleId) => void;
-  onSetLanguage: (lang: Language) => void;
+  onOpenLanguageModal: () => void;
   onToggleRtl: () => void;
   onOpenNotifications: () => void;
   onResetDemo: () => void;
@@ -22,13 +24,15 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   state,
   unreadCount,
+  currentTimeZone,
   onSetRole,
-  onSetLanguage,
+  onOpenLanguageModal,
   onToggleRtl,
   onOpenNotifications,
   onResetDemo,
 }) => {
   const lang = state.language;
+  const tzCity = getTimeZoneLabel(currentTimeZone).city;
 
   return (
     <header
@@ -55,32 +59,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="hidden xl:inline text-xs ms-2 whitespace-nowrap shrink-0 mc-tabular"
             style={{ color: 'var(--mc-ink-muted)' }}
           >
-            {tText(UI_COPY.timezoneTag, lang)}
+            {tzCity} · 24h
           </span>
         </div>
 
         {/* Right utility actions */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <label
-            className="mc-interactive min-h-[44px] px-2 rounded-lg text-xs font-semibold flex items-center gap-1 hover:bg-[#EFE9DC] shrink-0"
-            style={{ color: 'var(--mc-ink)' }}
-          >
-            <IconGlobe size={15} />
-            <span className="sr-only">{tText(UI_COPY.languageLabel, lang)}</span>
-            <select
-              aria-label={tText(UI_COPY.languageLabel, lang)}
-              value={lang}
-              onChange={(e) => onSetLanguage(e.target.value as Language)}
-              className="bg-transparent text-xs font-semibold outline-none cursor-pointer max-w-[104px] sm:max-w-none min-h-[36px]"
-              style={{ color: 'var(--mc-ink)' }}
-            >
-              {LANGUAGE_REGISTRY.map((entry) => (
-                <option key={entry.code} value={entry.code}>
-                  {entry.nativeName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <LanguageTriggerButton
+            language={lang}
+            onClick={onOpenLanguageModal}
+          />
 
           <button
             type="button"

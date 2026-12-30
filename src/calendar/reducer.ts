@@ -10,6 +10,7 @@ import {
   CalendarViewMode,
   DemoScenario,
   EventRecord,
+  EventScheduleType,
   Language,
   MemberId,
   NotificationItem,
@@ -89,6 +90,12 @@ export type CalendarAction =
       location: string;
       note: string;
       privateOwnerOnly: boolean;
+      sourceTimeZone?: string;
+      eventType?: EventScheduleType;
+      isAllDay?: boolean;
+      participantTimeZones?: string[];
+      recurrenceRule?: 'none' | 'weekly';
+      repeatWeeklyCount?: number;
     }
   | {
       type: 'UPDATE_EVENT';
@@ -101,6 +108,10 @@ export type CalendarAction =
       description: string;
       privateOwnerOnly: boolean;
       scope: 'single' | 'series';
+      sourceTimeZone?: string;
+      eventType?: EventScheduleType;
+      isAllDay?: boolean;
+      participantTimeZones?: string[];
     }
   | { type: 'DUPLICATE_EVENT'; eventId: string }
   | { type: 'DELETE_EVENT'; eventId: string; scope: 'single' | 'series' }
@@ -1043,70 +1054,98 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
       const actor = state.currentRole === 'visitor' ? 'alex' : state.currentRole;
       const cal = state.calendars.find((c) => c.id === action.calendarId);
       if (!cal) return state;
-      const newId = nextId('evt-custom');
-      const newEvent: EventRecord = {
-        id: newId,
-        title: { en: action.title.trim(), de: action.title.trim() },
-        date: action.date,
-        startTime: action.startTime,
-        endTime: action.endTime,
-        location: {
-          en: action.location.trim() || 'Not specified',
-          de: action.location.trim() || 'Nicht angegeben',
-        },
-        description: {
-          en: action.note.trim() || 'Created in this local prototype.',
-          de: action.note.trim() || 'In diesem lokalen Prototyp erstellt.',
-        },
-        kind: action.privateOwnerOnly ? 'private-personal' : 'standard',
-        organiserId: actor,
-        isPublic: cal.visibility === 'public' && !action.privateOwnerOnly,
-        isCancelled: false,
-        privateOwnerOnly: action.privateOwnerOnly,
-        sensitiveTag: action.privateOwnerOnly
-          ? { en: 'Private owner-only', de: 'Streng privat' }
-          : undefined,
-        changeHistory: [
-          {
-            en: `Created by ${personName(actor)} (${action.date}, ${action.startTime}–${action.endTime}).`,
-            de: `Erstellt von ${personName(actor)} (${action.date}, ${action.startTime}–${action.endTime}).`,
-          },
-        ],
-        preparationTasks: [],
-        privateNotes: {},
-        calendarLinks: [
-          {
-            calendarId: action.calendarId,
-            note: {
-              en: action.note.trim() || 'No note added yet.',
-              de: action.note.trim() || 'Noch keine Notiz.',
-            },
-            audienceLabel: action.privateOwnerOnly
-              ? { en: 'Only you (owner)', de: 'Nur du (Eigentum)' }
-              : cal.visibility === 'public'
-                ? { en: 'Public & members', de: 'Öffentlich & Mitglieder' }
-                : { en: `${cal.name.en} members`, de: `Mitglieder ${cal.name.de}` },
-            addedBy: actor,
-          },
-        ],
-      };
 
+      const isWeekly = action.recurrenceRule === 'weekly' && (action.repeatWeeklyCount ?? 1) > 1;
+      const count = isWeekly ? Math.min(Math.max(action.repeatWeeklyCount ?? 1, 2), 12) : 1;
+      const seriesId = isWeekly ? nextId('series') : undefined;
+      const isAllDay = Boolean(action.isAllDay || action.eventType === 'all-day');
+      const eventType: EventScheduleType = action.eventType ?? (isAllDay ? 'all-day' : 'fixed-location');
+      const sourceTimeZone = action.sourceTimeZone ?? 'Europe/Vienna';
+
+      const createdEvents: EventRecord[] = [];
+      for (let i = 0; i < count; i++) {
+        const occDate = i === 0 ? action.date : addDays(action.date, i * 7);
+        const occId = nextId('evt-custom');
+        createdEvents.push({
+          id: occId,
+          seriesId,
+          title: { en: action.title.trim(), de: action.title.trim() },
+          date: occDate,
+          startTime: isAllDay ? '00:00' : action.startTime,
+          endTime: isAllDay ? '23:59' : action.endTime,
+          location: {
+            en:
+              action.location.trim() ||
+              (eventType === 'online' ? 'Online meeting' : 'Not specified'),
+            de:
+              action.location.trim() ||
+              (eventType === 'online' ? 'Online-Termin' : 'Nicht angegeben'),
+          },
+          description: {
+            en: action.note.trim() || 'Created in this local prototype.',
+            de: action.note.trim() || 'In diesem lokalen Prototyp erstellt.',
+          },
+          kind: action.privateOwnerOnly ? 'private-personal' : 'standard',
+          organiserId: actor,
+          isPublic: cal.visibility === 'public' && !action.privateOwnerOnly,
+          isCancelled: false,
+          privateOwnerOnly: action.privateOwnerOnly,
+          sourceTimeZone,
+          eventType,
+          isAllDay,
+          participantTimeZones: action.participantTimeZones,
+          recurrenceRule: isWeekly ? 'weekly' : 'none',
+          sensitiveTag: action.privateOwnerOnly
+            ? { en: 'Private owner-only', de: 'Streng privat' }
+            : undefined,
+          changeHistory: [
+            {
+              en: `Created by ${personName(actor)} (${occDate}, ${isAllDay ? 'All day' : `${action.startTime}–${action.endTime}`} · ${sourceTimeZone}).`,
+              de: `Erstellt von ${personName(actor)} (${occDate}, ${isAllDay ? 'Ganztägig' : `${action.startTime}–${action.endTime}`} · ${sourceTimeZone}).`,
+            },
+          ],
+          preparationTasks: [],
+          privateNotes: {},
+          calendarLinks: [
+            {
+              calendarId: action.calendarId,
+              note: {
+                en: action.note.trim() || 'No note added yet.',
+                de: action.note.trim() || 'Noch keine Notiz.',
+              },
+              audienceLabel: action.privateOwnerOnly
+                ? { en: 'Only you (owner)', de: 'Nur du (Eigentum)' }
+                : cal.visibility === 'public'
+                  ? { en: 'Public & members', de: 'Öffentlich & Mitglieder' }
+                  : { en: `${cal.name.en} members`, de: `Mitglieder ${cal.name.de}` },
+              addedBy: actor,
+            },
+          ],
+        });
+      }
+
+      const firstEvent = createdEvents[0];
       return {
         ...state,
-        events: [...state.events, newEvent],
+        events: [...state.events, ...createdEvents],
         selectedDate: action.date,
         weekStartDate: getStartOfWeek(action.date),
         monthAnchor: `${action.date.slice(0, 7)}-01`,
-        selectedEventId: newId,
+        selectedEventId: firstEvent.id,
         activeCalendarFilterIds: {
           ...state.activeCalendarFilterIds,
           [action.calendarId]: true,
         },
         uiFeedback: {
-          text: {
-            en: `Event "${newEvent.title.en}" saved to ${cal.name.en}.`,
-            de: `Termin „${newEvent.title.de}“ in ${cal.name.de} gespeichert.`,
-          },
+          text: isWeekly
+            ? {
+                en: `Created ${count} weekly occurrences of "${firstEvent.title.en}" (${sourceTimeZone}).`,
+                de: `${count} wöchentliche Termine für „${firstEvent.title.de}“ erstellt (${sourceTimeZone}).`,
+              }
+            : {
+                en: `Event "${firstEvent.title.en}" saved to ${cal.name.en}.`,
+                de: `Termin „${firstEvent.title.de}“ in ${cal.name.de} gespeichert.`,
+              },
           tone: 'success',
         },
       };
@@ -1120,6 +1159,9 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
       const cleanTitle = action.title.trim() || target.title.en;
       const cleanLoc = action.location.trim() || target.location.en;
       const cleanDesc = action.description.trim();
+      const nextIsAllDay = action.isAllDay ?? action.eventType === 'all-day';
+      const nextStart = nextIsAllDay ? '00:00' : action.startTime;
+      const nextEnd = nextIsAllDay ? '23:59' : action.endTime;
 
       const events = state.events.map((evt) => {
         const match = applyToSeries
@@ -1128,19 +1170,23 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
         if (!match) return evt;
 
         const oldRange = `${evt.startTime}–${evt.endTime}`;
-        const newRange = `${action.startTime}–${action.endTime}`;
-        const timeChanged = oldRange !== newRange;
+        const newRange = nextIsAllDay ? 'All day' : `${nextStart}–${nextEnd}`;
+        const timeChanged = oldRange !== `${nextStart}–${nextEnd}`;
         return {
           ...evt,
           title: { en: cleanTitle, de: cleanTitle },
           date: applyToSeries ? evt.date : action.date,
-          startTime: action.startTime,
-          endTime: action.endTime,
+          startTime: nextStart,
+          endTime: nextEnd,
           movedFromTime: timeChanged ? oldRange : evt.movedFromTime,
           location: { en: cleanLoc, de: cleanLoc },
           description: cleanDesc ? { en: cleanDesc, de: cleanDesc } : evt.description,
           privateOwnerOnly: action.privateOwnerOnly,
           isPublic: action.privateOwnerOnly ? false : evt.isPublic,
+          sourceTimeZone: action.sourceTimeZone ?? evt.sourceTimeZone,
+          eventType: action.eventType ?? evt.eventType,
+          isAllDay: action.isAllDay ?? (action.eventType ? action.eventType === 'all-day' : evt.isAllDay),
+          participantTimeZones: action.participantTimeZones ?? evt.participantTimeZones,
           changeHistory: [
             {
               en: `${applyToSeries ? 'Series updated' : 'Event updated'} by ${personName(actor)} (${timeChanged ? `${oldRange} → ${newRange}` : newRange}).`,

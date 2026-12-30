@@ -7,7 +7,7 @@ import {
   formatWeekdayShort,
   getWeekDates,
 } from '../calendar/dateUtils';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import {
   CalendarSymbol,
   IconAlert,
@@ -20,10 +20,12 @@ import {
   getVisibleEvents,
   getVisibleLinksForEvent,
 } from '../calendar/selectors';
+import { convertEventTime, formatDayDeltaTag, getTimeZoneLabel } from '../calendar/timezoneUtils';
 import { CalendarState, EventRecord } from '../calendar/types';
 
 interface AgendaViewProps {
   state: CalendarState;
+  currentTimeZone?: string;
   onSelectDate: (date: string) => void;
   onSelectEvent: (eventId: string) => void;
   onShowAllCalendars: () => void;
@@ -31,6 +33,7 @@ interface AgendaViewProps {
 
 export const AgendaView: React.FC<AgendaViewProps> = ({
   state,
+  currentTimeZone = 'Europe/Vienna',
   onSelectDate,
   onSelectEvent,
   onShowAllCalendars,
@@ -247,22 +250,41 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               </div>
 
                               {/* Clean unboxed metadata row */}
-                              <div
-                                className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
-                                style={{ color: 'var(--mc-ink-muted)' }}
-                              >
-                                <span className="truncate max-w-[210px]">
-                                  {links.map((l) => tText(l.calendar.name, lang)).join(' · ')}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span className="mc-tabular">
-                                  {formatTimeRange(evt.startTime, evt.endTime)}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span className="truncate max-w-[220px]">
-                                  {tText(evt.location, lang)}
-                                </span>
-                              </div>
+                              {(() => {
+                                const srcTz = evt.sourceTimeZone ?? 'Europe/Vienna';
+                                const isAllDay = Boolean(evt.isAllDay || evt.eventType === 'all-day');
+                                const localConv =
+                                  !isAllDay && srcTz !== currentTimeZone
+                                    ? convertEventTime(evt.date, evt.startTime, evt.endTime, srcTz, currentTimeZone, { lang })
+                                    : null;
+                                return (
+                                  <div
+                                    className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+                                    style={{ color: 'var(--mc-ink-muted)' }}
+                                  >
+                                    <span className="truncate max-w-[210px]">
+                                      {links.map((l) => tText(l.calendar.name, lang)).join(' · ')}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="mc-tabular">
+                                      {isAllDay ? tV3('typeAllDay', lang) : formatTimeRange(evt.startTime, evt.endTime)}
+                                    </span>
+                                    {localConv && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="mc-tabular font-semibold" style={{ color: 'var(--mc-teal)' }}>
+                                          {getTimeZoneLabel(currentTimeZone).city} {localConv.startTime}
+                                          {localConv.dayDelta !== 0 ? ` ${formatDayDeltaTag(localConv.dayDelta, lang)}` : ''}
+                                        </span>
+                                      </>
+                                    )}
+                                    <span aria-hidden="true">·</span>
+                                    <span className="truncate max-w-[220px]">
+                                      {tText(evt.location, lang)}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
 
                               {/* Explicit text+icon status signals (never colour-only) */}
                               {(evt.isCancelled ||

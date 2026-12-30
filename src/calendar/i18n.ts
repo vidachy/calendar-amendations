@@ -1,69 +1,22 @@
+import { BUILTIN_LANGUAGES, languageRegistry } from './languageRegistry';
 import { EXTRA_SAMPLE_TRANSLATIONS, EXTRA_UI_TRANSLATIONS } from './locales/extra';
+import { MASTER_V2_EXTRA_PACKS, V3_COPY } from './locales/v3';
 import { BilingualText, Language, LanguageMeta } from './types';
 
+export { V3_COPY };
+
 /**
- * Central language registry. Add future languages here so the selector,
- * text direction (LTR/RTL), font script, and date formatting update together.
+ * Central language registry (all 12 built-in Master V2 languages plus custom languages).
+ * Use languageRegistry directly for search, favourites, recents, and administration.
  */
-export const LANGUAGE_REGISTRY: LanguageMeta[] = [
-  {
-    code: 'en',
-    nativeName: 'English',
-    englishName: 'English',
-    shortCode: 'EN',
-    dir: 'ltr',
-    script: 'latin',
-    intlLocale: 'en-GB',
-  },
-  {
-    code: 'de',
-    nativeName: 'Deutsch',
-    englishName: 'German',
-    shortCode: 'DE',
-    dir: 'ltr',
-    script: 'latin',
-    intlLocale: 'de-AT',
-  },
-  {
-    code: 'fa',
-    nativeName: 'فارسی',
-    englishName: 'Persian',
-    shortCode: 'FA',
-    dir: 'rtl',
-    script: 'arabic',
-    intlLocale: 'fa-IR',
-  },
-  {
-    code: 'ckb',
-    nativeName: 'کوردی سۆرانی',
-    englishName: 'Kurdish (Sorani)',
-    shortCode: 'CKB',
-    dir: 'rtl',
-    script: 'arabic',
-    intlLocale: 'ckb-IQ',
-  },
-  {
-    code: 'kmr',
-    nativeName: 'Kurdî Kurmancî',
-    englishName: 'Kurdish (Kurmanji)',
-    shortCode: 'KMR',
-    dir: 'ltr',
-    script: 'latin',
-    intlLocale: 'ku-TR',
-  },
-  {
-    code: 'ar',
-    nativeName: 'العربية',
-    englishName: 'Arabic',
-    shortCode: 'AR',
-    dir: 'rtl',
-    script: 'arabic',
-    intlLocale: 'ar-EG',
-  },
-];
+export const LANGUAGE_REGISTRY: LanguageMeta[] = BUILTIN_LANGUAGES;
 
 export function getLanguageMeta(lang: Language): LanguageMeta {
-  return LANGUAGE_REGISTRY.find((l) => l.code === lang) ?? LANGUAGE_REGISTRY[0];
+  return (
+    languageRegistry.get(lang) ??
+    BUILTIN_LANGUAGES.find((l) => l.code === lang) ??
+    BUILTIN_LANGUAGES[0]
+  );
 }
 
 // Fast lookup map from UI_COPY object reference to its string key
@@ -77,15 +30,44 @@ export function tText(text: BilingualText, lang: Language): string {
   if (inline) return inline;
 
   const copyKey = copyKeyMap.get(text);
+  const customPack = languageRegistry.getCustomPack(lang);
+  if (copyKey && customPack?.[copyKey]) return customPack[copyKey];
+  if (customPack?.[text.en]) return customPack[text.en];
+
   if (copyKey) {
     const uiMatch = EXTRA_UI_TRANSLATIONS[lang]?.[copyKey];
     if (uiMatch) return uiMatch;
+    const v2Match = MASTER_V2_EXTRA_PACKS[lang]?.[copyKey];
+    if (v2Match) return v2Match;
   }
 
   const sampleMatch = EXTRA_SAMPLE_TRANSLATIONS[lang]?.[text.en];
   if (sampleMatch) return sampleMatch;
 
+  // Fall back to declared fallback language (e.g. sr-Latn -> hr / bs, ckb -> fa)
+  const fallbackCode = languageRegistry.get(lang)?.fallback;
+  if (fallbackCode && fallbackCode !== lang && fallbackCode !== 'en') {
+    const fbInline = text[fallbackCode];
+    if (fbInline) return fbInline;
+    if (copyKey) {
+      const fbUi =
+        EXTRA_UI_TRANSLATIONS[fallbackCode]?.[copyKey] ??
+        MASTER_V2_EXTRA_PACKS[fallbackCode]?.[copyKey];
+      if (fbUi) return fbUi;
+    }
+  }
+
   return text.en;
+}
+
+export function tV3(key: keyof typeof V3_COPY, lang: Language): string {
+  const entry = V3_COPY[key] as Record<string, string>;
+  const customPack = languageRegistry.getCustomPack(lang);
+  if (customPack?.[key]) return customPack[key];
+  if (entry[lang]) return entry[lang];
+  const fallbackCode = languageRegistry.get(lang)?.fallback;
+  if (fallbackCode && entry[fallbackCode]) return entry[fallbackCode];
+  return entry.en;
 }
 
 export const UI_COPY = {

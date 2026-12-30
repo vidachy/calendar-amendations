@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UI_COPY, tText } from '../calendar/i18n';
+import { UI_COPY, tText, tV3 } from '../calendar/i18n';
 import { IconPlus } from '../calendar/icons';
 import { CalendarState, DemoScenario, RoleId } from '../calendar/types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -7,6 +7,9 @@ import { ModalShell } from './CreateModals';
 
 interface ScenarioManagerModalProps {
   state: CalendarState;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  zIndex?: number;
   onClose: () => void;
   onCreate: (name: string, description: string, targetRole?: RoleId) => void;
   onSaveCurrent: (name: string, description: string) => void;
@@ -19,6 +22,9 @@ interface ScenarioManagerModalProps {
 
 export const ScenarioManagerModal: React.FC<ScenarioManagerModalProps> = ({
   state,
+  isMinimized,
+  onMinimize,
+  zIndex,
   onClose,
   onCreate,
   onSaveCurrent,
@@ -76,6 +82,10 @@ export const ScenarioManagerModal: React.FC<ScenarioManagerModalProps> = ({
       <ModalShell
         title={tText(UI_COPY.manageScenariosBtn, lang)}
         closeLabel={tText(UI_COPY.close, lang)}
+        minimizeLabel={tV3('minimize', lang)}
+        isMinimized={isMinimized}
+        onMinimize={onMinimize}
+        zIndex={zIndex}
         onClose={onClose}
         wide
       >
