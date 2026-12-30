@@ -1,0 +1,168 @@
+/* Portable visual tokens and accessibility defaults for My calendar */
+
+:root {
+  --mc-ivory: #FBF8F1;
+  --mc-ivory-strong: #F4EFE3;
+  --mc-surface: #FFFDF8;
+  --mc-teal: #00645C;
+  --mc-teal-dark: #004E48;
+  --mc-ink: #153F3D;
+  --mc-ink-muted: #4A6A67;
+  --mc-mint: #D7EEE3;
+  --mc-mint-soft: #E9F6EF;
+  --mc-apricot: #E58C52;
+  --mc-apricot-soft: #FBE9DC;
+  --mc-apricot-ink: #8C3D12;
+  --mc-border: rgba(21, 63, 61, 0.14);
+  --mc-border-strong: rgba(21, 63, 61, 0.28);
+  --mc-danger: #9B2C2C;
+  --mc-danger-soft: #FDECEC;
+  --mc-font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --mc-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--mc-ivory);
+    color: var(--mc-ink);
+    font-family: var(--mc-font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  [role="button"],
+  a,
+  input,
+  select,
+  textarea {
+    outline-offset: 2px;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid var(--mc-teal);
+    outline-offset: 2px;
+  }
+}
+
+/* Script-aware local font stacks (zero external font requests) */
+[data-script="arabic"] {
+  --mc-font-sans: "Vazirmatn", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, system-ui, sans-serif;
+  --mc-font-serif: "Noto Naskh Arabic", "Geeza Pro", "Vazirmatn", "Segoe UI", Tahoma, Georgia, serif;
+}
+
+.mc-serif {
+  font-family: var(--mc-font-serif);
+  text-wrap: balance;
+}
+
+.mc-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-hairline {
+  border-color: var(--mc-border);
+}
+
+.mc-hairline-strong {
+  border-color: var(--mc-border-strong);
+}
+
+.mc-surface {
+  background-color: var(--mc-surface);
+}
+
+.mc-subtle-bg {
+  background-color: var(--mc-ivory-strong);
+}
+
+.mc-touch {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Smooth horizontal scrolling without hiding accessible scrollbars completely */
+.mc-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+/* Subtle paper-like focusable interactive lift — compositor only */
+.mc-interactive {
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mc-interactive:active {
+  transform: scale(0.99);
+}
+
+/* Drawer / Sheet reveal */
+@keyframes mcFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mcSlideUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.mc-animate-fade {
+  animation: mcFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mc-animate-sheet {
+  animation: mcSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-interactive,
+  .mc-animate-fade,
+  .mc-animate-sheet {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Subtle hatched pattern for cancelled occurrences so status is never hue-only */
+.mc-cancelled-pattern {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(155, 44, 44, 0.06) 6px,
+    rgba(155, 44, 44, 0.06) 12px
+  );
+}
+
+/* Print-safe & readable helper */
+.mc-skip-link {
+  position: absolute;
+  inset-inline-start: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--mc-teal);
+  color: #fff;
+  padding: 12px 18px;
+  font-weight: 600;
+}
+
+.mc-skip-link:focus {
+  inset-inline-start: 12px;
+  top: 12px;
+}
